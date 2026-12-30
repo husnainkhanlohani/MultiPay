@@ -4,8 +4,12 @@ import { NextResponse } from 'next/server';
 export async function POST(req: Request) {
   try {
     const { amount, slug } = await req.json()
+    const parsedAmount = Number(amount)
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      return NextResponse.json({ error: 'Please enter a valid amount.' }, { status: 400 })
+    }
 
-    // Call Whop v1 API to create a checkout configuration
+    // Call Whop v1 API to create a checkout configuration with the entered amount
     const res = await fetch('https://api.whop.com/api/v1/checkout_configurations', {
       method: 'POST',
       headers: {
@@ -13,11 +17,19 @@ export async function POST(req: Request) {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        variant_id: process.env.WHOP_VARIANT_ID,
+        variant: {
+          title: 'MultiPay Transfer',
+          billing_type: 'one_time',
+          initial_price: parsedAmount,
+          currency: 'usd',
+          ...(process.env.WHOP_PRODUCT_ID
+            ? { product_id: process.env.WHOP_PRODUCT_ID }
+            : {}),
+        },
         mode: 'payment',
         metadata: {
           pay_link_slug: slug,
-          amount_dollars: String(amount ?? ''),
+          amount_dollars: String(parsedAmount),
           description: 'GomultiPay Transfer',
         },
       }),
