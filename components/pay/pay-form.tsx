@@ -1,8 +1,10 @@
 // components/pay/pay-form.tsx
 'use client'
 
-import { useState, useTransition } from 'react'
-import { Loader2, Smartphone, Wallet, DollarSign } from 'lucide-react'
+import { useMemo, useState, useTransition } from 'react'
+import { ArrowLeft, CheckCircle2, DollarSign, Loader2, Smartphone, Wallet } from 'lucide-react'
+import { Checkout, CheckoutElement, WhopElements } from '@whop/elements-react'
+import { loadWhop } from '@whop/elements'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
@@ -15,37 +17,114 @@ const METHODS = [
 export function PayForm({ slug, recipient }: { slug: string; recipient: string }) {
   const [amount, setAmount] = useState('')
   const [method, setMethod] = useState('apple_pay')
+  const [checkoutId, setCheckoutId] = useState<string | null>(null)
+  const [completed, setCompleted] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pending, startTransition] = useTransition()
+
+  const whopElements = useMemo(
+    () => (typeof window !== 'undefined' ? loadWhop() : null),
+    [],
+  )
 
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault()
     setError(null)
-    
+
     startTransition(async () => {
       try {
         const res = await fetch('/api/create-checkout', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ amount, slug }),
-        });
-        
-        const data = await res.json();
-        if (data.url) {
-          window.location.href = data.url; // Redirect to Whop's secure page
+          body: JSON.stringify({ amount, slug, method }),
+        })
+
+        const data = await res.json()
+        if (data.id) {
+          setCheckoutId(data.id)
         } else {
-          setError(data.error || 'Could not start payment.');
+          setError(data.error || 'Could not start payment.')
         }
-      } catch (err) {
-        setError('Something went wrong.');
+      } catch {
+        setError('Something went wrong.')
       }
     })
   }
 
+  if (completed) {
+    return (
+      <div className="flex flex-col items-center gap-4 py-4 text-center">
+        <div className="flex size-12 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-500">
+          <CheckCircle2 className="size-6" aria-hidden="true" />
+        </div>
+        <div className="flex flex-col gap-1">
+          <h2 className="text-lg font-semibold">Payment submitted</h2>
+          <p className="text-sm text-muted-foreground">
+            Your ${Number(amount).toFixed(2)} payment to {recipient} is being processed.
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            setCompleted(false)
+            setCheckoutId(null)
+            setAmount('')
+          }}
+        >
+          Make another payment
+        </Button>
+      </div>
+    )
+  }
+
+  if (checkoutId && whopElements) {
+    const returnUrl =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}/pay/${encodeURIComponent(slug)}`
+        : undefined
+
+    return (
+      <div className="flex w-full flex-col gap-4">
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setCheckoutId(null)}
+            className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft className="size-4" aria-hidden="true" />
+            Change amount
+          </button>
+          <span className="text-sm font-semibold tabular-nums">
+            ${Number(amount).toFixed(2)}
+          </span>
+        </div>
+
+        <div className="rounded-xl border bg-background p-2">
+          <WhopElements elements={whopElements} appearance={{ theme: 'dark' }}>
+            <Checkout
+              checkoutConfiguration={checkoutId}
+              returnUrl={returnUrl}
+              onComplete={(completion) => {
+                if (completion.result === 'payment') {
+                  setCompleted(true)
+                }
+              }}
+            >
+              <CheckoutElement
+                onError={(e) => setError(e.message || 'Could not load payment form.')}
+              />
+            </Checkout>
+          </WhopElements>
+        </div>
+
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      </div>
+    )
+  }
+
   return (
     <form onSubmit={handleSubmit} className="flex w-full flex-col gap-6">
-      {/* ... (Keep your existing Amount Input and Method Selection UI exactly as it is) ... */}
-      
       <div className="flex flex-col gap-2">
         <label htmlFor="amount" className="text-sm font-medium text-muted-foreground">
           Enter Amount ($)

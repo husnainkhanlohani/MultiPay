@@ -149,7 +149,7 @@ export function AuthForm({ initialMode = 'login' }: { initialMode?: Mode }) {
 
       <p className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
         <ShieldCheck className="size-3.5 text-success" aria-hidden="true" />
-        Secure payments powered by Whop Infrastructure
+        256-bit encrypted · Secure payments by GomultiPay
       </p>
     </div>
   )
