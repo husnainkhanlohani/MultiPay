@@ -17,7 +17,7 @@ export async function POST(req: Request) {
 
     const whopMethod = ALLOWED_METHODS[String(method)] ?? 'apple_pay'
 
-    // Create checkout configuration restricted to the selected wallet (cards disabled)
+    // Create checkout configuration using Whop's available payment methods
     const res = await fetch('https://api.whop.com/api/v1/checkout_configurations', {
       method: 'POST',
       headers: {
@@ -35,11 +35,6 @@ export async function POST(req: Request) {
             : {}),
         },
         mode: 'payment',
-        payment_method_configuration: {
-          enabled: [whopMethod],
-          disabled: ['card'],
-          include_platform_defaults: false,
-        },
         metadata: {
           pay_link_slug: slug,
           amount_dollars: String(parsedAmount),
