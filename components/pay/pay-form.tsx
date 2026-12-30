@@ -1,54 +1,164 @@
 // components/pay/pay-form.tsx
 'use client'
 
-import { useMemo, useState, useTransition } from 'react'
-import { ArrowLeft, CheckCircle2, DollarSign, Loader2, Smartphone, Wallet } from 'lucide-react'
-import { Checkout, CheckoutElement, WhopElements } from '@whop/elements-react'
+import { useMemo, useState } from 'react'
+import { ArrowLeft, CheckCircle2, Loader2 } from 'lucide-react'
+import {
+  BrandingElement,
+  EmailElement,
+  PaymentElement,
+  Payments,
+  WhopElements,
+  usePayments,
+  useWhop,
+} from '@whop/elements-react'
 import { loadWhop } from '@whop/elements'
 import { Button } from '@/components/ui/button'
-import { cn } from '@/lib/utils'
 
-const METHODS = [
-  { value: 'apple_pay', label: 'Apple Pay', icon: Smartphone },
-  { value: 'google_pay', label: 'Google Pay', icon: Wallet },
-  { value: 'cash_app', label: 'Cash App', icon: DollarSign },
-]
+function CustomPaymentFields({
+  amount,
+  slug,
+  onSuccess,
+  onBack,
+}: {
+  amount: string
+  slug: string
+  onSuccess: () => void
+  onBack: () => void
+}) {
+  const payments = usePayments()
+  const whop = useWhop()
+  const [ready, setReady] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
-export function PayForm({ slug, recipient }: { slug: string; recipient: string }) {
+  async function handlePay() {
+    if (!payments || !whop || submitting) return
+    setError(null)
+    setSubmitting(true)
+
+    try {
+      const { confirmationToken } = await payments.createConfirmationToken({})
+      const returnUrl = `${window.location.origin}/pay/${encodeURIComponent(slug)}`
+
+      const res = await fetch('/api/pay', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          confirmationToken,
+          amount,
+          slug,
+          returnUrl,
+        }),
+      })
+
+      const payment = await res.json()
+      if (!res.ok) {
+        setError(payment.error || 'Could not process payment.')
+        setSubmitting(false)
+        return
+      }
+
+      if (payment.status === 'paid') {
+        onSuccess()
+        return
+      }
+
+      const result = await whop.payments.handleNextAction({
+        clientSecret: payment.client_secret,
+      })
+
+      if (result.redirected) return
+
+      if (result.status === 'succeeded' || result.status === 'processing') {
+        onSuccess()
+        return
+      }
+
+      setError(result.lastPaymentError?.message ?? 'Payment was not completed. Please try again.')
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Something went wrong.'
+      if (!message.includes('payment_request_cancelled')) {
+        setError(message)
+      }
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <div className="flex w-full flex-col gap-4">
+      <div className="flex items-center justify-between">
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="size-4" aria-hidden="true" />
+          Change amount
+        </button>
+        <span className="text-sm font-semibold tabular-nums">
+          ${Number(amount).toFixed(2)}
+        </span>
+      </div>
+
+      <div className="flex flex-col gap-3 rounded-xl border bg-background p-4">
+        <EmailElement />
+        <PaymentElement
+          onChange={(event) => setReady(event.complete)}
+          onError={(e) => setError(e.message || 'Could not load payment methods.')}
+        />
+        <BrandingElement />
+      </div>
+
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+
+      <Button
+        type="button"
+        size="lg"
+        className="h-12 text-base"
+        disabled={!ready || submitting}
+        onClick={handlePay}
+      >
+        {submitting && <Loader2 className="animate-spin" aria-hidden="true" />}
+        {`Pay $${Number(amount).toFixed(2)}`}
+      </Button>
+    </div>
+  )
+}
+
+export function PayForm({
+  slug,
+  recipient,
+  whopAccountId,
+}: {
+  slug: string
+  recipient: string
+  whopAccountId: string
+}) {
   const [amount, setAmount] = useState('')
-  const [method, setMethod] = useState('apple_pay')
-  const [checkoutId, setCheckoutId] = useState<string | null>(null)
+  const [showPayment, setShowPayment] = useState(false)
   const [completed, setCompleted] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [pending, startTransition] = useTransition()
 
   const whopElements = useMemo(
     () => (typeof window !== 'undefined' ? loadWhop() : null),
     [],
   )
 
-  function handleSubmit(event: React.FormEvent) {
+  function handleContinue(event: React.FormEvent) {
     event.preventDefault()
     setError(null)
-
-    startTransition(async () => {
-      try {
-        const res = await fetch('/api/create-checkout', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ amount, slug, method }),
-        })
-
-        const data = await res.json()
-        if (data.id) {
-          setCheckoutId(data.id)
-        } else {
-          setError(data.error || 'Could not start payment.')
-        }
-      } catch {
-        setError('Something went wrong.')
-      }
-    })
+    const parsed = Number(amount)
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      setError('Please enter a valid amount.')
+      return
+    }
+    if (!whopAccountId) {
+      setError('WHOP_ACCOUNT_ID is not configured on the server yet.')
+      return
+    }
+    setShowPayment(true)
   }
 
   if (completed) {
@@ -68,7 +178,7 @@ export function PayForm({ slug, recipient }: { slug: string; recipient: string }
           variant="outline"
           onClick={() => {
             setCompleted(false)
-            setCheckoutId(null)
+            setShowPayment(false)
             setAmount('')
           }}
         >
@@ -78,53 +188,34 @@ export function PayForm({ slug, recipient }: { slug: string; recipient: string }
     )
   }
 
-  if (checkoutId && whopElements) {
+  if (showPayment && whopElements && whopAccountId) {
+    const amountCents = Math.round(Number(amount) * 100)
     const returnUrl =
       typeof window !== 'undefined'
         ? `${window.location.origin}/pay/${encodeURIComponent(slug)}`
         : undefined
 
     return (
-      <div className="flex w-full flex-col gap-4">
-        <div className="flex items-center justify-between">
-          <button
-            type="button"
-            onClick={() => setCheckoutId(null)}
-            className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-          >
-            <ArrowLeft className="size-4" aria-hidden="true" />
-            Change amount
-          </button>
-          <span className="text-sm font-semibold tabular-nums">
-            ${Number(amount).toFixed(2)}
-          </span>
-        </div>
-
-        <div className="rounded-xl border bg-background p-2">
-          <WhopElements elements={whopElements} appearance={{ theme: 'dark' }}>
-            <Checkout
-              checkoutConfiguration={checkoutId}
-              returnUrl={returnUrl}
-              onComplete={(completion) => {
-                if (completion.result === 'payment') {
-                  setCompleted(true)
-                }
-              }}
-            >
-              <CheckoutElement
-                onError={(e) => setError(e.message || 'Could not load payment form.')}
-              />
-            </Checkout>
-          </WhopElements>
-        </div>
-
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      </div>
+      <WhopElements elements={whopElements} appearance={{ theme: 'dark' }}>
+        <Payments
+          accountId={whopAccountId}
+          currency="usd"
+          amount={amountCents}
+          returnUrl={returnUrl}
+        >
+          <CustomPaymentFields
+            amount={amount}
+            slug={slug}
+            onSuccess={() => setCompleted(true)}
+            onBack={() => setShowPayment(false)}
+          />
+        </Payments>
+      </WhopElements>
     )
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex w-full flex-col gap-6">
+    <form onSubmit={handleContinue} className="flex w-full flex-col gap-6">
       <div className="flex flex-col gap-2">
         <label htmlFor="amount" className="text-sm font-medium text-muted-foreground">
           Enter Amount ($)
@@ -145,39 +236,10 @@ export function PayForm({ slug, recipient }: { slug: string; recipient: string }
         </div>
       </div>
 
-      <fieldset className="flex flex-col gap-2">
-        <legend className="mb-2 text-sm font-medium text-muted-foreground">Payment method</legend>
-        <div className="grid grid-cols-3 gap-2">
-          {METHODS.map(({ value, label, icon: Icon }) => (
-            <label
-              key={value}
-              className={cn(
-                'flex cursor-pointer flex-col items-center gap-2 rounded-xl border p-3 text-center text-sm font-medium transition-colors has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50',
-                method === value
-                  ? 'border-primary bg-primary/10 text-foreground'
-                  : 'text-muted-foreground hover:border-primary/40',
-              )}
-            >
-              <input
-                type="radio"
-                name="method"
-                value={value}
-                checked={method === value}
-                onChange={() => setMethod(value)}
-                className="sr-only"
-              />
-              <Icon className={cn('size-5', method === value && 'text-primary')} aria-hidden="true" />
-              {label}
-            </label>
-          ))}
-        </div>
-      </fieldset>
-
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 
-      <Button type="submit" size="lg" className="h-12 text-base" disabled={pending}>
-        {pending && <Loader2 className="animate-spin" aria-hidden="true" />}
-        Pay Now
+      <Button type="submit" size="lg" className="h-12 text-base">
+        Continue to Pay
       </Button>
     </form>
   )

@@ -32,6 +32,8 @@ export default async function PayPage({
   if (!link) notFound()
 
   const firstName = link.name.split(' ')[0]
+  const whopAccountId =
+    process.env.WHOP_ACCOUNT_ID ?? process.env.NEXT_PUBLIC_WHOP_ACCOUNT_ID ?? ''
 
   return (
     <main className="flex min-h-svh flex-col items-center justify-center gap-6 px-4 py-12">
@@ -43,7 +45,7 @@ export default async function PayPage({
           </h1>
           <p className="text-sm text-muted-foreground">{link.description}</p>
         </div>
-        <PayForm slug={slug} recipient={firstName} />
+        <PayForm slug={slug} recipient={firstName} whopAccountId={whopAccountId} />
       </div>
       <p className="flex items-center gap-2 text-xs text-muted-foreground">
         <ShieldCheck className="size-4 text-success" aria-hidden="true" />
