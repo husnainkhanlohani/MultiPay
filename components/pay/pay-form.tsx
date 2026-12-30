@@ -34,7 +34,7 @@ export function PayForm({ slug, recipient }: { slug: string; recipient: string }
         if (data.url) {
           window.location.href = data.url; // Redirect to Whop's secure page
         } else {
-          setError('Could not start payment.');
+          setError(data.error || 'Could not start payment.');
         }
       } catch (err) {
         setError('Something went wrong.');
